@@ -89,6 +89,15 @@ class IntotoLink(object):
         }
 
         chrootpath = self.buildroot.make_chroot_path()
+
+        from_repo_cmd = ["dnf5", f"--installroot={chrootpath}", "repoquery", "--installed", "--qf", "%{name} %{from_repo}\n"]
+        from_repo_map = {}
+        with self.buildroot.uid_manager.elevated_privileges():
+            from_repo_output, _ = self.buildroot.doOutChroot(from_repo_cmd, returnOutput=True, returnStderr=False)
+        for line in from_repo_output.splitlines():
+            pkg_name, _, repo_name = line.partition(" ")
+            from_repo_map[pkg_name] = repo_name
+
         field_sep = "|/@"
         qf = field_sep.join([
             "%{name}",
@@ -97,7 +106,6 @@ class IntotoLink(object):
             "[%{PACKAGEDIGESTS} ]",
         ]) + "\n"
         cmd = ["rpm", "-qa", "--root", chrootpath, "--qf", qf]
-
         with self.buildroot.uid_manager.elevated_privileges():
             output, _ = self.buildroot.doOutChroot(cmd, returnOutput=True, returnStderr=False)
 
@@ -117,11 +125,15 @@ class IntotoLink(object):
             if not digest:
                 continue
 
+            annotations = {"role": "resolvedDependency"}
+            if name in from_repo_map:
+                annotations["fromRepo"] = from_repo_map[name]
+
             self.materials.append(
                 ResourceDescriptor(
                     name=f"{nvra}.rpm",
                     digest=digest,
-                    annotations={"role": "resolvedDependency"},
+                    annotations=annotations,
                 )
             )
 
